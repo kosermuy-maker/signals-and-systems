@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f6f3eb">
   <meta name="description" content="信号与系统公式背诵与检索：按章节查阅，对照四大变换与性质，翻卡背诵。">
   <title>信号与系统 · 背诵检索</title>
-  <link rel="stylesheet" href="style.css?v=1">
+  <link rel="stylesheet" href="style.css?v=2">
   <script>
     window.MathJax = {
       tex: {
@@ -23,7 +23,7 @@
   <script defer src="./vendor/mathjax/tex-chtml.js?v=1"
     onerror="(function(){window.MathJax.loader.paths={};var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/mathjax/4.0.0/tex-chtml.min.js';s.onerror=function(){var t=document.createElement('script');t.src='https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js';document.head.appendChild(t);};document.head.appendChild(s);}())"></script>
   <script defer src="data.js?v=1"></script>
-  <script defer src="app.js?v=1"></script>
+  <script defer src="app.js?v=2"></script>
 </head>
 <body>
   <header class="top">
@@ -35,23 +35,21 @@
           <small>公式背诵 / 检索</small>
         </div>
       </div>
-      <p class="local-label">进度保存在此浏览器</p>
     </div>
     <nav class="tabs" role="tablist" aria-label="主要功能">
-      <button type="button" role="tab" id="tab-toc" data-view="toc" aria-selected="true">目录</button>
-      <button type="button" role="tab" id="tab-search" data-view="search" aria-selected="false">检索</button>
-      <button type="button" role="tab" id="tab-transforms" data-view="transforms" aria-selected="false">变换与性质</button>
-      <button type="button" role="tab" id="tab-drill" data-view="drill" aria-selected="false">背诵</button>
+      <button type="button" role="tab" id="tab-toc" data-view="toc" aria-controls="view-toc" aria-selected="true">目录</button>
+      <button type="button" role="tab" id="tab-search" data-view="search" aria-controls="view-search" aria-selected="false" tabindex="-1">检索</button>
+      <button type="button" role="tab" id="tab-transforms" data-view="transforms" aria-controls="view-transforms" aria-selected="false" tabindex="-1">变换与性质</button>
+      <button type="button" role="tab" id="tab-drill" data-view="drill" aria-controls="view-drill" aria-selected="false" tabindex="-1">背诵</button>
     </nav>
   </header>
 
   <main>
     <section id="view-toc" class="view" role="tabpanel" aria-labelledby="tab-toc">
-      <header class="view-head">
-        <h1>章节目录</h1>
-        <p>点章节或小节即可跳转。变换对与性质表也可在「变换与性质」里对照着看。</p>
-      </header>
-      <div id="toc-list" class="toc-list"></div>
+      <div id="toc-overview">
+        <header class="view-head"><h1>章节目录</h1></header>
+        <div id="toc-list" class="toc-list"></div>
+      </div>
       <div id="toc-content" class="entry-stream" hidden></div>
     </section>
 
@@ -68,7 +66,7 @@
           <option value="">全部章节</option>
         </select>
       </div>
-      <p id="search-meta" class="search-meta"></p>
+      <p id="search-meta" class="search-meta" role="status"></p>
       <div id="search-results" class="entry-stream"></div>
     </section>
 
@@ -77,10 +75,10 @@
         <h1>变换与性质</h1>
         <p>把笔记里的傅里叶级数、傅里叶变换、拉普拉斯变换、Z 变换放到一起，方便对照。</p>
       </header>
-      <div class="subtabs" role="tablist" aria-label="变换视图">
-        <button type="button" class="subtab" data-tf-view="pairs" aria-selected="true">变换对</button>
-        <button type="button" class="subtab" data-tf-view="props" aria-selected="false">性质对照</button>
-        <button type="button" class="subtab" data-tf-view="defs" aria-selected="false">定义与定理</button>
+      <div class="subtabs" role="group" aria-label="变换视图">
+        <button type="button" class="subtab" data-tf-view="pairs" aria-controls="tf-pairs" aria-pressed="true">变换对</button>
+        <button type="button" class="subtab" data-tf-view="props" aria-controls="tf-props" aria-pressed="false">性质对照</button>
+        <button type="button" class="subtab" data-tf-view="defs" aria-controls="tf-defs" aria-pressed="false">定义与定理</button>
       </div>
       <div id="tf-pairs" class="tf-panel"></div>
       <div id="tf-props" class="tf-panel" hidden></div>
@@ -102,11 +100,11 @@
           <button type="button" data-drill-mode="hard" aria-pressed="false">有点模糊</button>
         </div>
       </div>
-      <div class="drill-stats">
+      <dl class="drill-stats">
         <div><dt>本轮</dt><dd id="drill-round">0 / 0</dd></div>
         <div><dt>已记住</dt><dd id="drill-known">0</dd></div>
         <div><dt>待加强</dt><dd id="drill-weak">0</dd></div>
-      </div>
+      </dl>
       <progress id="drill-progress" max="1" value="0" aria-label="本轮进度"></progress>
       <article id="drill-card" class="flashcard" hidden>
         <div class="card-meta">
@@ -123,9 +121,9 @@
       <div id="drill-controls" class="controls" hidden>
         <button type="button" id="drill-reveal" class="primary">显示公式 <kbd>空格</kbd></button>
         <div id="drill-grades" class="grades" hidden>
-          <button type="button" data-grade="again"><strong>没记住</strong><small>稍后再来 · 1</small></button>
-          <button type="button" data-grade="hard"><strong>有点模糊</strong><small>还要再看 · 2</small></button>
-          <button type="button" data-grade="good"><strong>记住了</strong><small>先放一放 · 3</small></button>
+          <button type="button" data-grade="again"><strong>没记住</strong><small>稍后再来 <kbd>1</kbd></small></button>
+          <button type="button" data-grade="hard"><strong>有点模糊</strong><small>还要再看 <kbd>2</kbd></small></button>
+          <button type="button" data-grade="good"><strong>记住了</strong><small>先放一放 <kbd>3</kbd></small></button>
         </div>
       </div>
     </section>

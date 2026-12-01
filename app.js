@@ -39,6 +39,11 @@
     return Promise.resolve();
   }
 
+  function clearMath(root) {
+    if (window.MathJax && MathJax.typesetClear) MathJax.typesetClear([root]);
+    root.textContent = "";
+  }
+
   function loadProgress() {
     try { return JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); }
     catch (e) { return {}; }
@@ -78,14 +83,14 @@
         setTex(d, b.tex, b.display !== false);
         container.appendChild(d);
       } else if (b.t === "table") {
-        const wrap = el("div", { className: "table-wrap" });
+        const wrap = el("div", { className: "table-wrap", tabindex: "0", role: "region", "aria-label": b.caption || "公式表格" });
         const table = el("table", { className: "data" });
         if (b.caption) wrap.appendChild(el("p", { className: "block-text", text: b.caption }));
         if (b.cols && b.cols.length) {
           const thead = el("thead");
           const tr = el("tr");
           b.cols.forEach(function (c) {
-            const th = el("th");
+            const th = el("th", { scope: "col" });
             renderInline(th, c);
             tr.appendChild(th);
           });
@@ -375,21 +380,26 @@
 
   /* ---------- views ---------- */
   let currentView = "toc";
-  let tocOpen = null;
+  const pointerIsCoarse = window.matchMedia("(pointer: coarse)");
+  const narrowScreen = window.matchMedia("(max-width: 640px)");
 
-  function showView(name) {
+  function showView(name, focusSearch) {
+    const changed = currentView !== name;
     currentView = name;
     ["toc", "search", "transforms", "drill"].forEach(function (v) {
       const sec = $("view-" + v);
       const tab = $("tab-" + v);
       const on = v === name;
       if (sec) sec.hidden = !on;
-      if (tab) tab.setAttribute("aria-selected", on ? "true" : "false");
+      if (tab) {
+        tab.setAttribute("aria-selected", String(on));
+        tab.tabIndex = on ? 0 : -1;
+      }
     });
-    if (name === "search") $("q").focus();
-    if (name === "drill") refreshDrill();
-    if (name === "transforms") renderTransforms();
-    window.scrollTo(0, 0);
+    if (name === "search" && focusSearch) $("q").focus({ preventScroll: true });
+    if (name === "drill" && changed) refreshDrill();
+    if (name === "transforms") renderTransformPanel(document.querySelector('.subtab[aria-pressed="true"]').dataset.tfView);
+    if (changed) window.scrollTo(0, 0);
   }
 
   function buildToc() {
@@ -397,22 +407,28 @@
     box.textContent = "";
     data().chapters.forEach(function (ch) {
       const card = el("div", { className: "toc-chapter", dataset: { id: ch.id } });
-      const btn = el("button", { type: "button" },
+      const sectionListId = "toc-sections-" + ch.id;
+      const btn = el("button", { type: "button", "aria-expanded": "false", "aria-controls": sectionListId },
         el("span", { text: ch.title }),
         el("small", { text: "PDF p." + ch.pages[0] + "–" + ch.pages[1] + " · " + ch.sections.length + " 节" })
       );
       btn.addEventListener("click", function () {
         const open = !card.classList.contains("open");
-        box.querySelectorAll(".toc-chapter").forEach(function (n) { n.classList.remove("open"); });
-        if (open) card.classList.add("open");
+        const previous = box.querySelector(".toc-chapter.open");
+        if (previous) {
+          previous.classList.remove("open");
+          previous.firstElementChild.setAttribute("aria-expanded", "false");
+        }
+        card.classList.toggle("open", open);
+        btn.setAttribute("aria-expanded", String(open));
       });
-      const secs = el("div", { className: "toc-sections" });
+      const secs = el("div", { className: "toc-sections", id: sectionListId });
       const allBtn = el("button", { type: "button", text: "查看整章" });
-      allBtn.addEventListener("click", function () { openChapter(ch.id, null); });
+      allBtn.addEventListener("click", function () { openChapter(ch.id, null, allBtn); });
       secs.appendChild(allBtn);
       ch.sections.forEach(function (s) {
         const b = el("button", { type: "button", text: s.title + (s.page ? "  ·  p." + s.page : "") });
-        b.addEventListener("click", function () { openChapter(ch.id, s.id); });
+        b.addEventListener("click", function () { openChapter(ch.id, s.id, b); });
         secs.appendChild(b);
       });
       card.appendChild(btn);
@@ -421,37 +437,40 @@
     });
   }
 
-  function openChapter(chapterId, sectionId) {
-    const list = $("toc-list");
+  function openChapter(chapterId, sectionId, opener) {
+    const overview = $("toc-overview");
     const content = $("toc-content");
-    list.hidden = true;
+    const previousScroll = window.scrollY;
+    overview.hidden = true;
     content.hidden = false;
-    content.textContent = "";
+    clearMath(content);
     const ch = chapterById(chapterId);
     const back = el("p", { className: "back-link" });
     const bb = el("button", { type: "button", text: "← 返回目录" });
     bb.addEventListener("click", function () {
       content.hidden = true;
-      content.textContent = "";
-      list.hidden = false;
+      clearMath(content);
+      overview.hidden = false;
+      opener.focus({ preventScroll: true });
+      window.scrollTo(0, previousScroll);
     });
     back.appendChild(bb);
     content.appendChild(back);
-    content.appendChild(el("h1", { text: ch ? ch.title : "" }));
+    const section = ch.sections.find(function (s) { return s.id === sectionId; });
+    const heading = el("header", { className: "view-head" },
+      el("h1", { text: section ? section.title : ch.title, tabindex: "-1" })
+    );
+    if (section) heading.appendChild(el("p", { text: ch.title }));
+    content.appendChild(heading);
     const entries = data().entries.filter(function (e) {
       if (e.chapter !== chapterId) return false;
       if (sectionId && e.sectionId !== sectionId) return false;
       return true;
     });
     entries.forEach(function (e) { content.appendChild(renderEntry(e)); });
+    window.scrollTo(0, 0);
+    heading.firstElementChild.focus({ preventScroll: true });
     typeset(content);
-    if (sectionId) {
-      const first = entries[0];
-      if (first) {
-        const node = document.getElementById("e-" + first.id);
-        if (node) node.scrollIntoView({ block: "start" });
-      }
-    }
   }
 
   function fillChapterSelect(sel, withAll) {
@@ -498,7 +517,7 @@
     const q = ($("q").value || "").trim().toLowerCase();
     const ch = $("chapter-filter").value;
     const root = $("search-results");
-    root.textContent = "";
+    clearMath(root);
     if (!q && !ch) {
       $("search-meta").textContent = "输入关键词，或先选一章浏览。";
       return;
@@ -508,65 +527,78 @@
       if (!q) return true;
       return getHay(e).indexOf(q) !== -1;
     });
-    $("search-meta").textContent = "共 " + hits.length + " 条";
+    $("search-meta").textContent = hits.length ? "共 " + hits.length + " 条" : "没有找到相关公式。";
     hits.forEach(function (e) { root.appendChild(renderEntry(e)); });
     typeset(root);
   }
 
-  function renderTransforms() {
-    const pairs = $("tf-pairs");
-    const props = $("tf-props");
-    const defs = $("tf-defs");
-    if (pairs.dataset.ready === "1") return;
-    pairs.textContent = "";
-    props.textContent = "";
-    defs.textContent = "";
+  function renderTransformPanel(name) {
+    const panel = $("tf-" + name);
+    if (panel.dataset.ready) return;
+    if (name === "pairs") renderTransformPairs(panel);
+    else if (name === "props") renderTransformComparison(panel);
+    else {
+      data().entries.filter(function (e) { return (e.tags || []).indexOf("THEOREM") !== -1 || e.role === "theorem"; })
+        .forEach(function (e) { panel.appendChild(renderEntry(e)); });
+    }
+    panel.dataset.ready = "1";
+    typeset(panel);
+  }
 
+  function renderTransformPairs(pairs) {
     const groups = [
-      { key: "FS", title: "傅里叶级数（三角 / 指数）" },
-      { key: "FT", title: "傅里叶变换对与性质" },
-      { key: "LT", title: "拉普拉斯变换对、ROC 与性质" },
-      { key: "ZT", title: "Z 变换对、ROC 与性质" }
+      { key: "FS", label: "傅里叶级数", detail: "（三角 / 指数）" },
+      { key: "FT", label: "傅里叶变换", detail: "对与性质" },
+      { key: "LT", label: "拉普拉斯变换", detail: "对、ROC 与性质" },
+      { key: "ZT", label: "Z 变换", detail: "对、ROC 与性质" }
     ];
+    const jump = el("nav", { className: "transform-jump", "aria-label": "跳转到变换" });
+    pairs.appendChild(jump);
     groups.forEach(function (g) {
-      const box = el("div", { className: "tf-block" });
-      box.appendChild(el("h2", { text: g.title }));
+      const id = "transform-" + g.key;
+      jump.appendChild(el("a", { href: "#" + id, text: g.label }));
+      const box = el("section", { className: "tf-block", id: id, "aria-labelledby": id + "-heading" });
+      box.appendChild(el("h2", { id: id + "-heading", text: g.label + g.detail }));
       data().entries.filter(function (e) { return (e.tags || []).indexOf(g.key) !== -1 && (e.role === "pair" || e.role === "prop" || e.role === "def"); })
         .forEach(function (e) { box.appendChild(renderEntry(e)); });
       pairs.appendChild(box);
     });
+  }
 
+  function renderTransformComparison(props) {
     const cmp = data().compare || [];
     if (cmp.length) {
       const wrap = el("div", { className: "table-wrap" });
-      const table = el("table", { className: "data compare-table" });
-      const thead = el("thead");
-      const hr = el("tr");
-      ["性质", "傅里叶变换", "拉普拉斯变换（单边）", "Z 变换"].forEach(function (h) { hr.appendChild(el("th", { text: h })); });
+      const labels = ["傅里叶变换", "拉普拉斯变换（单边）", "Z 变换"];
+      const table = el("table", { className: "data compare-table", role: "table", "aria-labelledby": "compare-title" });
+      const thead = el("thead", { role: "rowgroup" });
+      const hr = el("tr", { role: "row" });
+      ["性质"].concat(labels).forEach(function (label) {
+        hr.appendChild(el("th", { text: label, scope: "col", role: "columnheader" }));
+      });
       thead.appendChild(hr); table.appendChild(thead);
-      const tbody = el("tbody");
+      const tbody = el("tbody", { role: "rowgroup" });
       cmp.forEach(function (row) {
-        const tr = el("tr");
-        [row.name, row.FT, row.LT, row.ZT].forEach(function (cell) {
-          const td = el("td");
-          if (cell && cell.tex) setTex(td, cell.tex, false);
-          else td.textContent = (cell && cell.text) || (typeof cell === "string" ? cell : "—");
+        const tr = el("tr", { role: "row" });
+        tr.appendChild(el("th", { scope: "row", role: "rowheader", text: row.name }));
+        [row.FT, row.LT, row.ZT].forEach(function (cell, index) {
+          const td = el("td", { role: "cell" });
+          td.appendChild(el("span", { className: "compare-label", text: labels[index], "aria-hidden": "true" }));
+          const value = el("div", { className: "compare-value" });
+          if (cell && cell.tex) setTex(value, cell.tex, false);
+          else value.textContent = (cell && cell.text) || (typeof cell === "string" ? cell : "—");
+          td.appendChild(value);
           tr.appendChild(td);
         });
         tbody.appendChild(tr);
       });
       table.appendChild(tbody);
       wrap.appendChild(table);
-      props.appendChild(el("h2", { text: "同一性质对照（摘自笔记）" }));
-      props.appendChild(el("p", { className: "block-text", text: "空着的格子表示这份笔记没有写出对应条，不是说该性质不存在。" }));
+      props.appendChild(el("h2", { id: "compare-title", text: "同一性质对照" }));
+      props.appendChild(el("p", { className: "block-text", text: "「—」表示笔记未列出对应公式。" }));
       props.appendChild(wrap);
     }
 
-    data().entries.filter(function (e) { return (e.tags || []).indexOf("THEOREM") !== -1 || e.role === "theorem"; })
-      .forEach(function (e) { defs.appendChild(renderEntry(e)); });
-
-    pairs.dataset.ready = "1";
-    typeset(document.getElementById("view-transforms"));
   }
 
   /* ---------- drill ---------- */
@@ -604,7 +636,7 @@
     });
     $("drill-known").textContent = String(known);
     $("drill-weak").textContent = String(weak);
-    $("drill-round").textContent = drillQueue.length ? (drillIndex + 1) + " / " + drillQueue.length : "0 / 0";
+    $("drill-round").textContent = Math.min(drillIndex + 1, drillQueue.length) + " / " + drillQueue.length;
     $("drill-progress").max = Math.max(drillQueue.length, 1);
     $("drill-progress").value = drillQueue.length ? drillIndex : 0;
   }
@@ -614,13 +646,13 @@
     drillIndex = 0;
     revealed = false;
     showCard();
-    refreshStats();
   }
 
   function showCard() {
     const cardEl = $("drill-card");
     const empty = $("drill-empty");
     const controls = $("drill-controls");
+    refreshStats();
     if (!drillQueue.length || drillIndex >= drillQueue.length) {
       cardEl.hidden = true;
       controls.hidden = true;
@@ -638,24 +670,25 @@
     $("drill-page").textContent = "PDF p." + c.page;
     const front = $("drill-front");
     const back = $("drill-back");
-    front.textContent = "";
-    back.textContent = "";
+    clearMath(front);
+    clearMath(back);
     renderBlocks(front, c.front);
     renderBlocks(back, c.back);
     back.hidden = true;
     revealed = false;
     $("drill-reveal").hidden = false;
     $("drill-grades").hidden = true;
-    typeset(cardEl);
-    refreshStats();
+    typeset(front);
   }
 
   function revealCard() {
-    if (revealed) return;
+    if (revealed || $("drill-controls").hidden) return;
     revealed = true;
+    const revealWasFocused = document.activeElement === $("drill-reveal");
     $("drill-back").hidden = false;
     $("drill-reveal").hidden = true;
     $("drill-grades").hidden = false;
+    if (revealWasFocused && !pointerIsCoarse.matches) $("drill-grades").querySelector("button").focus({ preventScroll: true });
     typeset($("drill-back"));
   }
 
@@ -671,6 +704,10 @@
     drillIndex++;
     revealed = false;
     showCard();
+    if (narrowScreen.matches) {
+      const target = $("drill-card").hidden ? $("drill-empty") : $("drill-card");
+      target.scrollIntoView({ block: "nearest" });
+    }
   }
 
   function fillDrillScope() {
@@ -691,21 +728,39 @@
   }
 
   function bind() {
-    document.querySelectorAll(".tabs [data-view]").forEach(function (btn) {
-      btn.addEventListener("click", function () { showView(btn.getAttribute("data-view")); });
+    const tabs = Array.from(document.querySelectorAll(".tabs [data-view]"));
+    tabs.forEach(function (btn, index) {
+      btn.addEventListener("click", function (ev) {
+        showView(btn.dataset.view, ev.detail > 0 && !pointerIsCoarse.matches);
+      });
+      btn.addEventListener("keydown", function (ev) {
+        let next;
+        if (ev.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+        else if (ev.key === "ArrowRight") next = (index + 1) % tabs.length;
+        else if (ev.key === "Home") next = 0;
+        else if (ev.key === "End") next = tabs.length - 1;
+        else return;
+        ev.preventDefault();
+        showView(tabs[next].dataset.view, false);
+        tabs[next].focus({ preventScroll: true });
+      });
     });
     fillChapterSelect($("chapter-filter"), true);
     $("q").addEventListener("input", runSearch);
+    $("q").addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" && !ev.isComposing && pointerIsCoarse.matches) ev.target.blur();
+    });
     $("chapter-filter").addEventListener("change", runSearch);
     document.querySelectorAll(".subtab").forEach(function (btn) {
       btn.addEventListener("click", function () {
         const name = btn.getAttribute("data-tf-view");
         document.querySelectorAll(".subtab").forEach(function (b) {
-          b.setAttribute("aria-selected", b === btn ? "true" : "false");
+          b.setAttribute("aria-pressed", String(b === btn));
         });
         $("tf-pairs").hidden = name !== "pairs";
         $("tf-props").hidden = name !== "props";
         $("tf-defs").hidden = name !== "defs";
+        renderTransformPanel(name);
       });
     });
     document.querySelectorAll("#view-drill .modes [data-drill-mode]").forEach(function (btn) {
@@ -725,8 +780,9 @@
     });
     document.addEventListener("keydown", function (ev) {
       if (currentView !== "drill") return;
-      if (ev.target && (ev.target.tagName === "INPUT" || ev.target.tagName === "SELECT" || ev.target.tagName === "TEXTAREA")) return;
+      if (ev.target.closest("input, select, textarea")) return;
       if (ev.key === " " || ev.key === "Enter") {
+        if (ev.target.closest("button, a, [tabindex]")) return;
         ev.preventDefault();
         if (!revealed) revealCard();
       } else if (revealed && ev.key === "1") gradeCard("again");
